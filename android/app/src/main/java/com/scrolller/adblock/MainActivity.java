@@ -1274,6 +1274,9 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
 
         query = "";
         prefs.edit().remove("lastSearch").apply();
+        if (screen != Screen.SEARCH) {
+            sort = "best";
+        }
         screen = Screen.SEARCH;
         context = "search";
         profileUser = "";
@@ -5440,6 +5443,9 @@ private void showCategoryRoot() {
         searchScope = "category";
         query = "";
         prefs.edit().remove("lastSearch").apply();
+        if (screen != Screen.SEARCH) {
+            sort = "best";
+        }
         screen = Screen.SEARCH;
         context = "search";
         profileUser = "";
