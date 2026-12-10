@@ -1307,8 +1307,14 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
         }
         query = next;
         prefs.edit().remove("lastSearch").apply();
-        // Keep the submitted term editable/visible instead of blanking it.
-        // A new search can replace the query without reopening the menu.
+        searchInput.clearFocus();
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        }
+        // Hide the top search bar once search is initiated; reopening Search
+        // from the bottom menu clears query and brings the bar back.
         screen = Screen.SEARCH;
         cancelObsoleteRedditRequests();
         loadSearchInternal();
@@ -3699,7 +3705,8 @@ private void loadQualityCollection(boolean reset) {
         searchPendingSources = (feedCacheStore == null ? 0 : 1)
                 + (allowed.isEmpty() ? 1 : allowed.size())
                 + 1 // Native Reddit
-                + 1; // Arctic Shift
+                + 1 // Arctic Shift
+                + 1; // Infini (infini.wtf)
         AppDiagnostics.record("search-start",
                 "scope=" + searchScope + " providers=" + searchPendingSources);
 
@@ -3758,6 +3765,36 @@ private void loadQualityCollection(boolean reset) {
         } else {
             AppDiagnostics.record("search-source-paused", "arctic HTTP="
                     + SearchProviderCooldown.lastStatus("arctic-search"));
+            searchProviderFailures++;
+            finishEqualSearchSource(generation);
+        }
+
+        // Direct infini.wtf turbo-stream search layer (runs alongside Reddit & archives).
+        if (SearchProviderCooldown.allowed("infini-search")) {
+            String infiniQuery = searchScope.equals("subreddit") && !searchSubreddit.isEmpty()
+                    ? ("r/" + cleanSubredditName(searchSubreddit) + " " + query)
+                    : query;
+            InfiniClient.searchPosts(infiniQuery, media, 3, new InfiniClient.SearchCallback() {
+                @Override public void onBatch(List<RedditPost> posts) {
+                    if (!searchStillValid(generation)) return;
+                    mergeSearchLayerResults(generation, posts);
+                }
+                @Override public void onComplete() {
+                    if (!searchStillValid(generation)) return;
+                    SearchProviderCooldown.success("infini-search");
+                    finishEqualSearchSource(generation);
+                }
+                @Override public void onError(String error) {
+                    if (!searchStillValid(generation)) return;
+                    SearchProviderCooldown.failure("infini-search", error);
+                    searchProviderFailures++;
+                    AppDiagnostics.record("search-infini-error", error);
+                    finishEqualSearchSource(generation);
+                }
+            });
+        } else {
+            AppDiagnostics.record("search-source-paused", "infini HTTP="
+                    + SearchProviderCooldown.lastStatus("infini-search"));
             searchProviderFailures++;
             finishEqualSearchSource(generation);
         }
@@ -6356,11 +6393,10 @@ private void trackFullscreenVisit(int position) {
 
 private void setFullscreenChrome(boolean visible) {
         fullscreenChromeVisible = visible;
-        // The old header is hidden for normal feeds, but Search still owns its
-        // editable query field and submit button. Hiding the whole topBar made
-        // Search impossible to use from the dedicated Search screen.
-        if (topBar != null) topBar.setVisibility(
-                screen == Screen.SEARCH ? View.VISIBLE : View.GONE);
+        // Keep the top search bar visible only while composing a search;
+        // remove it immediately once a search has been initiated.
+        boolean showSearchTopBar = screen == Screen.SEARCH && (query == null || query.isEmpty());
+        if (topBar != null) topBar.setVisibility(showSearchTopBar ? View.VISIBLE : View.GONE);
         // Navigation must stay visible if there is nothing to tap in the feed.
         boolean showBottom = !layoutMode.equals("fullscreen")
                 || screen == Screen.ACCOUNT
