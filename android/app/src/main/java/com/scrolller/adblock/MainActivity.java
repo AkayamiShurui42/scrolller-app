@@ -1455,6 +1455,39 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
                     prefetchPullPushSubredditIfNeeded();
                     return;
                 }
+                if (reset && (context.equals("home") || context.equals("popular"))) {
+                    setStatus("Live Reddit returned HTTP " + result.status + "; loading Infini feed…", true);
+                    InfiniClient.searchPosts("popular", media, 2, new InfiniClient.SearchCallback() {
+                        private final ArrayList<RedditPost> fallbackPosts = new ArrayList<>();
+                        @Override public void onBatch(List<RedditPost> posts) {
+                            if (generation != feedGeneration || screen != Screen.HOME) return;
+                            if (posts != null) {
+                                for (RedditPost p : posts) {
+                                    if (p != null && matchesMedia(p)) fallbackPosts.add(p);
+                                }
+                            }
+                        }
+                        @Override public void onComplete() {
+                            if (generation != feedGeneration || screen != Screen.HOME) return;
+                            if (!fallbackPosts.isEmpty()) {
+                                finishFeedCollection(generation, true, fallbackPosts);
+                            } else if (postAdapter.getItemCount() == 0) {
+                                setStatus("Reddit feed failed: HTTP " + result.status, false);
+                            } else {
+                                hideStatus();
+                            }
+                        }
+                        @Override public void onError(String error) {
+                            if (generation != feedGeneration || screen != Screen.HOME) return;
+                            if (postAdapter.getItemCount() == 0) {
+                                setStatus("Reddit feed failed: HTTP " + result.status, false);
+                            } else {
+                                hideStatus();
+                            }
+                        }
+                    });
+                    return;
+                }
                 if (postAdapter.getItemCount() == 0) {
                     setStatus("Reddit feed failed: " + lastFeedFailurePath
                             + " · " + friendlyError(result)
@@ -3741,8 +3774,9 @@ private void loadQualityCollection(boolean reset) {
         }
 
         // Independent archive fallback, useful when live Reddit rejects a
-        // request; its submissions must still pass the same local filters.
-        if (SearchProviderCooldown.allowed("arctic-search")) {
+        // request; Arctic Shift requires a subreddit/author scope (global
+        // bare queries return HTTP 400).
+        if (!allowed.isEmpty() && SearchProviderCooldown.allowed("arctic-search")) {
         ArcticShiftClient.searchPosts(SearchTerms.seed(query), 200, new ArcticShiftClient.CrawlCallback() {
             @Override public void onBatch(JSONArray items) {
                 if (!searchStillValid(generation)) return;
@@ -3961,6 +3995,16 @@ private void loadQualityCollection(boolean reset) {
     private void applySortedSearchLayerResults(
             int generation, ArrayList<RedditPost> merged) {
         if (!searchStillValid(generation)) return;
+
+        // Keep fresh infini.wtf search results ahead of stale local-cache rows.
+        ArrayList<RedditPost> infiniFirst = new ArrayList<>(merged.size());
+        ArrayList<RedditPost> others = new ArrayList<>(merged.size());
+        for (RedditPost p : merged) {
+            if (p != null && "infini".equals(p.sourceOrigin)) infiniFirst.add(p);
+            else if (p != null) others.add(p);
+        }
+        infiniFirst.addAll(others);
+        merged = infiniFirst;
 
         String activeKey = "";
         RedditPost active = currentPagerPost();
