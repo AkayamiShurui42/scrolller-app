@@ -1458,8 +1458,8 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
                     return;
                 }
                 if (reset && (context.equals("home") || context.equals("popular"))) {
-                    setStatus("Live Reddit returned HTTP " + result.status + "; loading Infini feed…", true);
-                    InfiniClient.searchPosts("popular", media, 2, new InfiniClient.SearchCallback() {
+                    setStatus("Live Reddit returned HTTP " + result.status + "; loading Infini NSFW feed…", true);
+                    InfiniClient.searchPosts("nsfw", media, 2, new InfiniClient.SearchCallback() {
                         private final ArrayList<RedditPost> fallbackPosts = new ArrayList<>();
                         @Override public void onBatch(List<RedditPost> posts) {
                             if (generation != feedGeneration || screen != Screen.HOME) return;

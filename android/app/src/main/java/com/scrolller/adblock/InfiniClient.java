@@ -109,7 +109,7 @@ final class InfiniClient {
                     StringBuilder url = new StringBuilder(BASE)
                             .append("/search/")
                             .append(slug)
-                            .append("?format=turbo_stream&page=")
+                            .append("?format=turbo_stream&nsfw=true&page=")
                             .append(page);
                     if ("image".equals(mediaFilter)) {
                         url.append("&media_type=image");
