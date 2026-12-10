@@ -6681,7 +6681,7 @@ private void setFullscreenChrome(boolean visible) {
                 savedPostIds.add(post.id);
                 savedPostIds.add(fullname);
                 if (feedCacheStore != null) {
-                    feedCacheStore.upsertAllAsync(Collections.singletonList(post));
+                    feedCacheStore.cacheAsync(Collections.singletonList(post));
                 }
                 sessionReadCatalog.remove(bare);
                 String sessionMediaKey = canonicalMediaKey(post);
