@@ -4012,22 +4012,40 @@ private void loadQualityCollection(boolean reset) {
         infiniFirst.addAll(others);
         merged = infiniFirst;
 
-        String activeKey = "";
-        RedditPost active = currentPagerPost();
-        if (active != null) activeKey = canonicalPostKey(active);
+        // Preserve posts the user has already scrolled through (0..currentIndex)
+        // in their exact order so newly merged batches never insert unseen posts
+        // above the current item (preventing backward swipes from introducing new posts).
+        int currentIndex = pager != null ? pager.getCurrentItem() : 0;
+        List<RedditPost> existing = postAdapter.getPosts();
+        int targetIndex = 0;
+        if (!existing.isEmpty() && currentIndex >= 0 && currentIndex < existing.size()) {
+            ArrayList<RedditPost> pinned = new ArrayList<>(currentIndex + 1);
+            HashSet<String> pinnedKeys = new HashSet<>();
+            for (int i = 0; i <= currentIndex; i++) {
+                RedditPost seen = existing.get(i);
+                if (seen == null) continue;
+                String key = canonicalPostKey(seen);
+                if (!key.isEmpty() && pinnedKeys.add(key)) pinned.add(seen);
+            }
+            targetIndex = Math.max(0, pinned.size() - 1);
+            ArrayList<RedditPost> ordered = new ArrayList<>(merged.size());
+            ordered.addAll(pinned);
+            for (RedditPost p : merged) {
+                if (p == null) continue;
+                String key = canonicalPostKey(p);
+                if (key.isEmpty() || pinnedKeys.add(key)) ordered.add(p);
+            }
+            merged = ordered;
+        }
 
         postAdapter.setHiddenMode(false);
         postAdapter.setPosts(merged);
         gridAdapter.setPosts(merged);
 
-        if (!activeKey.isEmpty()) {
-            for (int i = 0; i < merged.size(); i++) {
-                if (activeKey.equals(canonicalPostKey(merged.get(i)))) {
-                    pager.setCurrentItem(i, false);
-                    postAdapter.setActivePosition(i);
-                    break;
-                }
-            }
+        if (!merged.isEmpty()) {
+            int clamped = Math.max(0, Math.min(targetIndex, merged.size() - 1));
+            pager.setCurrentItem(clamped, false);
+            postAdapter.setActivePosition(clamped);
         }
 
         hideStatus();
