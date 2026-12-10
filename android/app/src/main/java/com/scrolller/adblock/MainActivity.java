@@ -6670,17 +6670,19 @@ private void setFullscreenChrome(boolean visible) {
         engine.postForm(targetSaved ? "/api/save" : "/api/unsave", body, result -> {
             if (saveCommandButton != null) saveCommandButton.setEnabled(true);
 
+            boolean savedLocallyOnly = false;
             if (!result.ok) {
-                updateSaveCommandState();
-                setStatus((targetSaved ? "Save" : "Unsave") + " failed: "
-                        + friendlyError(result), false);
-                return;
+                // Fall back to local save state when Reddit rejects /api/save (e.g. HTTP 403).
+                savedLocallyOnly = true;
             }
 
             post.saved = targetSaved;
             if (targetSaved) {
                 savedPostIds.add(post.id);
                 savedPostIds.add(fullname);
+                if (feedCacheStore != null) {
+                    feedCacheStore.upsertAllAsync(Collections.singletonList(post));
+                }
                 sessionReadCatalog.remove(bare);
                 String sessionMediaKey = canonicalMediaKey(post);
                 if (!sessionMediaKey.isEmpty()) sessionReadMediaKeys.remove(sessionMediaKey);
@@ -6694,7 +6696,9 @@ private void setFullscreenChrome(boolean visible) {
                 if (!fullname.equals(post.id)) readHideStore.deleteAsync(fullname);
 
                 persistSavedPostIds();
-                setStatus("Saved post.", false);
+                setStatus(savedLocallyOnly
+                        ? "Saved locally (Reddit " + friendlyError(result) + ")."
+                        : "Saved post.", false);
                 updateSaveCommandState();
 
                 if (showingHiddenLibrary()) {
