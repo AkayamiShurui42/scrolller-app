@@ -221,7 +221,7 @@ final class InfiniClient {
                     0,
                     System.currentTimeMillis() / 1000L,
                     false,
-                    false,
+                    true,
                     kind,
                     images,
                     videoUrl,

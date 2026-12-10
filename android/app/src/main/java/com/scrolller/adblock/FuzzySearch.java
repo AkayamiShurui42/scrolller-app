@@ -33,22 +33,46 @@ final class FuzzySearch {
         String[] cWords = c.split(" ");
         int matched = 0;
         int total = 0;
+        int sumWordScores = 0;
         for (String qw : qWords) {
             if (qw.isEmpty()) continue;
             total++;
             int wordBest = 0;
+            int qLen = qw.length();
             for (String cw : cWords) {
                 if (cw.isEmpty()) continue;
-                if (qw.equals(cw)) wordBest = Math.max(wordBest, 1000);
-                else if (cw.startsWith(qw) || qw.startsWith(cw)) wordBest = Math.max(wordBest, 900);
-                else if (cw.contains(qw) || qw.contains(cw)) wordBest = Math.max(wordBest, 840);
-                else wordBest = Math.max(wordBest, similarity(qw, cw));
+                int cLen = cw.length();
+                if (qw.equals(cw)) {
+                    wordBest = 1000;
+                    break;
+                } else if (qLen >= 3 && cw.startsWith(qw)) {
+                    wordBest = Math.max(wordBest, 920);
+                } else if (cLen >= 4 && qw.startsWith(cw)) {
+                    wordBest = Math.max(wordBest, 860);
+                } else if (qLen >= 3 && cw.contains(qw)) {
+                    wordBest = Math.max(wordBest, 850);
+                } else if (cLen >= 4 && qw.contains(cw)) {
+                    wordBest = Math.max(wordBest, 800);
+                } else if (qLen >= 3 && cLen >= 3 && Math.abs(qLen - cLen) <= 2) {
+                    int sim = similarity(qw, cw);
+                    wordBest = Math.max(wordBest, sim);
+                }
             }
-            if (wordBest >= thresholdFor(qw.length())) matched++;
-            best = Math.max(best, wordBest);
+            if (wordBest >= thresholdFor(qLen)) matched++;
+            sumWordScores += wordBest;
         }
-        if (total > 1 && matched == total) best = Math.max(best, 900);
-        else if (total > 1 && matched > 0) best = Math.max(best, 650 + (200 * matched / total));
+        if (total == 1) {
+            best = Math.max(best, sumWordScores);
+        } else if (total > 1) {
+            int avg = sumWordScores / total;
+            if (matched == total) {
+                best = Math.max(best, Math.max(880, avg));
+            } else if (matched > 0) {
+                // Partial multi-word match: keep below full-match threshold unless most words match
+                int partial = (avg * matched) / total;
+                best = Math.max(best, partial);
+            }
+        }
         return Math.min(1000, best);
     }
 

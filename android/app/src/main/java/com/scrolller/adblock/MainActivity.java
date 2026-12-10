@@ -8067,8 +8067,12 @@ private void installCompactNavigation() {
         int titleScore = FuzzySearch.score(value, post.title);
         int authorScore = FuzzySearch.score(value, post.author);
         int metadataScore = FuzzySearch.score(value, post.searchMetadata);
+        int combinedScore = FuzzySearch.score(value,
+                (post.title == null ? "" : post.title) + " "
+                        + (post.subreddit == null ? "" : post.subreddit) + " "
+                        + (post.author == null ? "" : post.author));
         int urlScore = Math.max(FuzzySearch.score(value, post.permalink), FuzzySearch.score(value, post.sourceUrl));
-        int best = Math.max(titleScore, Math.max(authorScore, Math.max(metadataScore, urlScore)));
+        int best = Math.max(combinedScore, Math.max(titleScore, Math.max(authorScore, Math.max(metadataScore, urlScore))));
         if (subredditScore > 0) best = Math.max(best, Math.min(1000, subredditScore + 90));
         return best;
     }
