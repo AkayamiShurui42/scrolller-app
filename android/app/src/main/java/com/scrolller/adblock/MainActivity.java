@@ -1327,7 +1327,6 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
         loading = false;
         feedGeneration++;
         pushCurrentState();
-        if (sort.equals("random")) sort = "new";
         screen = Screen.USER;
         profileUser = name;
         context = "user";
@@ -4003,6 +4002,10 @@ private void loadQualityCollection(boolean reset) {
             if (p != null && "infini".equals(p.sourceOrigin)) infiniFirst.add(p);
             else if (p != null) others.add(p);
         }
+        if ("random".equals(sort)) {
+            Collections.shuffle(infiniFirst);
+            Collections.shuffle(others);
+        }
         infiniFirst.addAll(others);
         merged = infiniFirst;
 
@@ -4738,6 +4741,11 @@ private boolean matchesLocalSearch(RedditPost post, String value) {
             }
             loading = false;
             profileLoading = false;
+            if (sort.equals("random")) {
+                Collections.shuffle(collected);
+            } else if (sort.equals("oldest")) {
+                collected.sort((a, b) -> Long.compare(a.createdUtc, b.createdUtc));
+            }
             replacePosts(collected);
             if (collected.isEmpty()) {
                 setStatus("u/" + profileUser + " has no matching media posts.", false);
@@ -4754,7 +4762,7 @@ private boolean matchesLocalSearch(RedditPost post, String value) {
         cancelObsoleteRedditRequests();
         commitSessionReadCatalog();
         if (screen != Screen.FAVORITES) pushCurrentState();
-        favoriteSort = "saved_newest";
+        favoriteSort = prefs.getString("favoriteSort", "saved_newest");
         favoritesView = "saved";
         screen = Screen.FAVORITES;
         profileUser = "";
@@ -5666,6 +5674,7 @@ private void showCategoryRoot() {
             body.addView(b, sectionButtonParams());
             b.setOnClickListener(v -> {
                 favoriteSort = pair[0];
+                prefs.edit().putString("favoriteSort", favoriteSort).apply();
                 dialog.dismiss();
                 loadFavoritesInternal();
             });
