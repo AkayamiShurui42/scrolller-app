@@ -95,17 +95,28 @@ final class InfiniClient {
             int maxPages,
             SearchCallback callback
     ) {
+        searchPostsFromPage(query, mediaFilter, 1, maxPages, callback);
+    }
+
+    static void searchPostsFromPage(
+            String query,
+            String mediaFilter,
+            int startPage,
+            int pageCount,
+            SearchCallback callback
+    ) {
         if (query == null || query.trim().isEmpty()) {
             MAIN.post(callback::onComplete);
             return;
         }
         final String trimmed = query.trim();
         final String slug = buildSearchSlug(trimmed);
-        final int pages = Math.max(1, Math.min(4, maxPages));
+        final int firstPage = Math.max(1, startPage);
+        final int endPage = firstPage + Math.max(1, Math.min(4, pageCount)) - 1;
         EXECUTOR.execute(() -> {
             try {
                 Set<String> seenIds = new HashSet<>();
-                for (int page = 1; page <= pages; page++) {
+                for (int page = firstPage; page <= endPage; page++) {
                     StringBuilder url = new StringBuilder(BASE)
                             .append("/search/")
                             .append(slug)

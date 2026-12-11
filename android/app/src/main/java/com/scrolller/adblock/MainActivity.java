@@ -216,6 +216,11 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
     private TextView topTitle;
     private EditText searchInput;
     private Button searchGoButton;
+    private LinearLayout searchSuggestionsBox;
+    private Runnable searchAutocompleteRunnable;
+    private int searchInfiniNextPage = 4;
+    private boolean searchInfiniLoadingMore = false;
+    private boolean searchInfiniExhausted = false;
     private Button feedButton;
     private Button subscribeButton;
     private Button sortButton;
@@ -550,10 +555,15 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
                 updateSaveCommandState();
                 if (screen == Screen.HOME) {
                     int ahead = Math.max(0, postAdapter.getItemCount() - position - 1);
-                    if (ahead <= 20) drainFeedReservoir();
-                    if (ahead <= 8 && feedReservoir.isEmpty()) {
+                    if (ahead <= 25) drainFeedReservoir();
+                    if (ahead <= 15 && feedReservoir.isEmpty()) {
                         armFeedRecoveryWatchdog();
                         maybeRefillFeedReservoir();
+                    }
+                } else if (screen == Screen.SEARCH) {
+                    int ahead = Math.max(0, postAdapter.getItemCount() - position - 1);
+                    if (ahead <= 12) {
+                        loadMoreSearchInfini();
                     }
                 }
             }
@@ -676,6 +686,36 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
         searchGoButton.setOnClickListener(v -> {
             if (screen == Screen.SEARCH) beginSearch();
             else if (screen == Screen.HOME && context.equals("subreddit")) openSearchScreen();
+        });
+
+        searchSuggestionsBox = new LinearLayout(this);
+        searchSuggestionsBox.setOrientation(LinearLayout.VERTICAL);
+        searchSuggestionsBox.setBackground(rounded(0xF5141414, 14));
+        searchSuggestionsBox.setPadding(dp(6), dp(4), dp(6), dp(4));
+        searchSuggestionsBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sugParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sugParams.topMargin = dp(4);
+        topBar.addView(searchSuggestionsBox, sugParams);
+
+        searchInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (searchAutocompleteRunnable != null) {
+                    searchInput.removeCallbacks(searchAutocompleteRunnable);
+                }
+                String text = s == null ? "" : s.toString().trim();
+                if (screen != Screen.SEARCH || text.length() < 2) {
+                    hideSearchSuggestions();
+                    return;
+                }
+                searchAutocompleteRunnable = () -> InfiniClient.autocomplete(text, suggestions -> {
+                    if (screen != Screen.SEARCH || !text.equals(searchInput.getText().toString().trim())) return;
+                    showSearchSuggestions(suggestions);
+                });
+                searchInput.postDelayed(searchAutocompleteRunnable, 300L);
+            }
         });
 
         // Bottom pullout UI is the only control surface.
@@ -1290,6 +1330,82 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
         searchInput.requestFocus();
     }
 
+    private void hideSearchSuggestions() {
+        if (searchSuggestionsBox != null) {
+            searchSuggestionsBox.removeAllViews();
+            searchSuggestionsBox.setVisibility(View.GONE);
+        }
+    }
+
+    private void showSearchSuggestions(List<String> suggestions) {
+        if (searchSuggestionsBox == null) return;
+        searchSuggestionsBox.removeAllViews();
+        if (suggestions == null || suggestions.isEmpty() || screen != Screen.SEARCH) {
+            searchSuggestionsBox.setVisibility(View.GONE);
+            return;
+        }
+        int limit = Math.min(6, suggestions.size());
+        for (int i = 0; i < limit; i++) {
+            final String item = suggestions.get(i);
+            TextView row = new TextView(this);
+            row.setText(item);
+            row.setTextColor(Color.WHITE);
+            row.setTextSize(14);
+            row.setPadding(dp(12), dp(9), dp(12), dp(9));
+            row.setOnClickListener(v -> {
+                searchInput.setText(item);
+                searchInput.setSelection(item.length());
+                hideSearchSuggestions();
+                beginSearch();
+            });
+            searchSuggestionsBox.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        searchSuggestionsBox.setVisibility(View.VISIBLE);
+        if (topBar != null && topBar.getLayoutParams() != null) {
+            topBar.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            topBar.requestLayout();
+        }
+    }
+
+    private void loadMoreSearchInfini() {
+        if (screen != Screen.SEARCH || query == null || query.isEmpty()) return;
+        if (searchInfiniLoadingMore || searchInfiniExhausted) return;
+        if (!SearchProviderCooldown.allowed("infini-search")) return;
+        final int generation = searchGeneration;
+        final int startPage = searchInfiniNextPage;
+        searchInfiniLoadingMore = true;
+        String infiniQuery = searchScope.equals("subreddit") && !searchSubreddit.isEmpty()
+                ? ("r/" + cleanSubredditName(searchSubreddit) + " " + query)
+                : query;
+        InfiniClient.searchPostsFromPage(infiniQuery, media, startPage, 2, new InfiniClient.SearchCallback() {
+            private int received = 0;
+            @Override public void onBatch(List<RedditPost> posts) {
+                if (!searchStillValid(generation)) return;
+                if (posts != null && !posts.isEmpty()) {
+                    received += posts.size();
+                    mergeSearchLayerResults(generation, posts);
+                }
+            }
+            @Override public void onComplete() {
+                if (!searchStillValid(generation)) return;
+                searchInfiniLoadingMore = false;
+                if (received == 0) {
+                    searchInfiniExhausted = true;
+                } else {
+                    searchInfiniNextPage = startPage + 2;
+                }
+                SearchProviderCooldown.success("infini-search");
+            }
+            @Override public void onError(String error) {
+                if (!searchStillValid(generation)) return;
+                searchInfiniLoadingMore = false;
+                SearchProviderCooldown.failure("infini-search", error);
+                AppDiagnostics.record("search-infini-page-error", error);
+            }
+        });
+    }
+
     private void beginSearch() {
         String next = searchInput.getText().toString().trim();
         long now = android.os.SystemClock.elapsedRealtime();
@@ -1310,6 +1426,10 @@ public class MainActivity extends AppCompatActivity implements PostPagerAdapter.
         }
         query = next;
         prefs.edit().remove("lastSearch").apply();
+        hideSearchSuggestions();
+        searchInfiniNextPage = 4;
+        searchInfiniLoadingMore = false;
+        searchInfiniExhausted = false;
         searchInput.clearFocus();
         android.view.inputmethod.InputMethodManager imm =
                 (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -4832,6 +4952,28 @@ private boolean matchesLocalSearch(RedditPost post, String value) {
         if (!cursor.isEmpty()) path += "&after=" + enc(cursor);
         engine.get(path, result -> {
             if (!result.ok) {
+                if (feedCacheStore != null && !savedPostIds.isEmpty()) {
+                    feedCacheStore.searchAllAsync("", 1000, cached -> {
+                        ArrayList<RedditPost> localSaved = new ArrayList<>();
+                        if (cached != null) {
+                            for (RedditPost p : cached) {
+                                if (p != null && p.id != null && savedContainsPostId(p.id) && matchesMedia(p)) {
+                                    p.saved = true;
+                                    if (seenPostIds.add(p.id)) localSaved.add(p);
+                                }
+                            }
+                        }
+                        if (!localSaved.isEmpty()) {
+                            finishFavoritesCollection(localSaved);
+                            setStatus("Showing locally saved posts (Reddit " + friendlyError(result) + ").", false);
+                        } else {
+                            loading = false;
+                            favoritesLoading = false;
+                            setStatus("Favorites failed: " + friendlyError(result), false);
+                        }
+                    });
+                    return;
+                }
                 loading = false;
                 favoritesLoading = false;
                 setStatus("Favorites failed: " + friendlyError(result), false);
@@ -6653,13 +6795,32 @@ private void setFullscreenChrome(boolean visible) {
         }
 
         String bare = barePostId(post.id);
-        if (bare.isEmpty()) {
-            setStatus("This post does not have a valid Reddit ID.", false);
+        boolean localOnlyId = bare.isEmpty();
+        if (localOnlyId && (post.id == null || post.id.isEmpty())) {
+            setStatus("This post does not have a valid ID.", false);
             return;
         }
-        String fullname = "t3_" + bare;
+        String fullname = localOnlyId ? post.id : ("t3_" + bare);
         boolean wasSaved = post.saved || savedContainsPostId(post.id);
         boolean targetSaved = !wasSaved;
+
+        if (localOnlyId) {
+            post.saved = targetSaved;
+            if (targetSaved) {
+                savedPostIds.add(post.id);
+                if (feedCacheStore != null) {
+                    feedCacheStore.cacheAsync(Collections.singletonList(post));
+                }
+                persistSavedPostIds();
+                setStatus("Saved locally.", false);
+            } else {
+                savedPostIds.remove(post.id);
+                persistSavedPostIds();
+                setStatus("Removed from saved.", false);
+            }
+            updateSaveCommandState();
+            return;
+        }
 
         if (saveCommandButton != null) {
             saveCommandButton.setEnabled(false);

@@ -180,7 +180,10 @@ public final class RedditSessionEngine {
                 "const m=" + methodJs + ";" +
                 "const opts={method:m,credentials:'include',signal:controller.signal,headers:{'Accept':'application/json'}};" +
                 "if(m==='POST'){opts.headers['Content-Type']='application/x-www-form-urlencoded; charset=UTF-8';opts.body=" + bodyJs + ";}" +
-                "const r=await fetch(" + pathJs + ",opts);" +
+                "let r=await fetch(" + pathJs + ",opts);" +
+                "if(r.status===403&&m==='GET'&&" + pathJs + ".startsWith('/')){" +
+                "try{const alt=await fetch('https://old.reddit.com'+" + pathJs + ",opts);if(alt.ok)r=alt;}catch(_alt){}" +
+                "}" +
                 "const t=await r.text();" +
                 "const ra=r.headers.get('retry-after')||'';" +
                 "const rr=r.headers.get('x-ratelimit-reset')||'';" +
